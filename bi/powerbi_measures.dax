@@ -1,0 +1,163 @@
+// =====================================================================================
+// Power BI semantic model "Lending Portfolio & Risk" - measures
+// Source: Redshift Serverless analytics schema (Import for marts, DirectQuery for loan-level)
+// Tables : FactLoanMonth (analytics.fact_loan_month)      grain loan x month
+//          FactRollRateFlows (analytics.mv_roll_rate_flows) grain month x from x to
+//          FactRecoveries (analytics.recoveries)           grain recovery
+//          VintageCurves (analytics.mart_vintage_curves)    grain vintage x MOB
+//          RunoffForecast (analytics.runoff_forecast)      grain forecast month
+//          'Date' (analytics.dim_date, marked as date table, MonthStart = month grain)
+//          DimProduct, DimBranch, DimLoan (single-direction 1:* to facts)
+// Definitions are identical to sql/marts/*.sql and lending_core (tested in python/tests).
+// =====================================================================================
+
+// ---------- Balances (SEMI-ADDITIVE: additive across loans/products, NOT across time) ----
+Outstanding Balance =
+CALCULATE (
+    SUM ( FactLoanMonth[ending_balance] ),
+    LASTNONBLANK ( 'Date'[MonthStart], CALCULATE ( COUNTROWS ( FactLoanMonth ) ) )
+)
+
+Active Accounts =
+CALCULATE (
+    COUNTROWS ( FactLoanMonth ),
+    NOT FactLoanMonth[dpd_bucket] IN { "CHARGED_OFF", "PAID_OFF" },
+    LASTNONBLANK ( 'Date'[MonthStart], CALCULATE ( COUNTROWS ( FactLoanMonth ) ) )
+)
+
+// Denominator for annualized flow rates: mean of monthly (beginning + ending) / 2
+Average Balance =
+AVERAGEX (
+    VALUES ( 'Date'[MonthStart] ),
+    CALCULATE (
+        DIVIDE ( SUM ( FactLoanMonth[beginning_balance] ) + SUM ( FactLoanMonth[ending_balance] ), 2 )
+    )
+)
+
+Months In Context =
+COUNTROWS ( FILTER ( VALUES ( 'Date'[MonthStart] ), CALCULATE ( COUNTROWS ( FactLoanMonth ) ) > 0 ) )
+
+// ---------- Delinquency --------------------------------------------------------------
+DQ30 Balance =
+CALCULATE (
+    [Outstanding Balance],
+    FactLoanMonth[dpd_bucket] IN { "DPD_30_59", "DPD_60_89", "DPD_90_PLUS" }
+)
+
+DQ90 Balance =
+CALCULATE ( [Outstanding Balance], FactLoanMonth[dpd_bucket] = "DPD_90_PLUS" )
+
+30+ Delinquency Rate =
+DIVIDE ( [DQ30 Balance], [Outstanding Balance] )
+
+90+ Delinquency Rate =
+DIVIDE ( [DQ90 Balance], [Outstanding Balance] )
+
+30+ DQ Rate MoM Change (bps) =
+VAR Cur = [30+ Delinquency Rate]
+VAR Prev = CALCULATE ( [30+ Delinquency Rate], DATEADD ( 'Date'[MonthStart], -1, MONTH ) )
+RETURN IF ( NOT ISBLANK ( Prev ), ( Cur - Prev ) * 10000 )
+
+// ---------- Charge-offs (flows: additive over time) ----------------------------------
+Gross Charge-Offs =
+SUM ( FactLoanMonth[gross_charge_off] )
+
+Recoveries =
+SUM ( FactRecoveries[recovery_amount] )
+
+Net Charge-Offs =
+[Gross Charge-Offs] - [Recoveries]
+
+Annualized NCO Rate =
+DIVIDE ( [Net Charge-Offs] * 12, [Average Balance] * [Months In Context] )
+
+Annualized NCO Rate T12M =
+CALCULATE (
+    [Annualized NCO Rate],
+    DATESINPERIOD ( 'Date'[MonthStart], MAX ( 'Date'[MonthStart] ), -12, MONTH )
+)
+
+Recovery Rate =
+DIVIDE ( [Recoveries], [Gross Charge-Offs] )
+
+// ---------- Roll rates (balance-weighted; sum flows then divide) ---------------------
+Roll Rate =
+DIVIDE (
+    SUM ( FactRollRateFlows[flow_balance] ),
+    CALCULATE ( SUM ( FactRollRateFlows[flow_balance] ), REMOVEFILTERS ( FactRollRateFlows[to_bucket] ) )
+)
+
+Roll Rate Current to 1-29 =
+CALCULATE ( [Roll Rate], FactRollRateFlows[from_bucket] = "CURRENT", FactRollRateFlows[to_bucket] = "DPD_1_29" )
+
+Roll Rate 30-59 to 60-89 =
+CALCULATE ( [Roll Rate], FactRollRateFlows[from_bucket] = "DPD_30_59", FactRollRateFlows[to_bucket] = "DPD_60_89" )
+
+Roll Rate 90+ to Charge-Off =
+CALCULATE ( [Roll Rate], FactRollRateFlows[from_bucket] = "DPD_90_PLUS", FactRollRateFlows[to_bucket] = "CHARGED_OFF" )
+
+// Flow-to-loss: product of the forward roll rates (share of Current balance expected to reach charge-off)
+Flow To Loss =
+PRODUCTX (
+    {
+        ( "CURRENT", "DPD_1_29" ), ( "DPD_1_29", "DPD_30_59" ), ( "DPD_30_59", "DPD_60_89" ),
+        ( "DPD_60_89", "DPD_90_PLUS" ), ( "DPD_90_PLUS", "CHARGED_OFF" )
+    },
+    VAR FromBucket = [Value1]
+    VAR ToBucket = [Value2]
+    RETURN
+        CALCULATE (
+            [Roll Rate],
+            FactRollRateFlows[from_bucket] = FromBucket,
+            FactRollRateFlows[to_bucket] = ToBucket
+        )
+)
+
+// ---------- Vintage analysis ---------------------------------------------------------
+Vintage Original Principal =
+SUMX (
+    VALUES ( VintageCurves[vintage] ),
+    CALCULATE ( MAX ( VintageCurves[original_principal] ), REMOVEFILTERS ( VintageCurves[mob] ) )
+)
+
+Vintage Cumulative Net Loss % =
+VAR CurMob = MAX ( VintageCurves[mob] )
+VAR CumNet =
+    CALCULATE (
+        SUM ( VintageCurves[gross_co] ) - SUM ( VintageCurves[recoveries] ),
+        REMOVEFILTERS ( VintageCurves[mob] ),
+        VintageCurves[mob] <= CurMob
+    )
+RETURN DIVIDE ( CumNet, [Vintage Original Principal] )
+
+// ---------- Profitability -------------------------------------------------------------
+Interest Income =
+SUM ( FactLoanMonth[interest_income] )
+
+Funding Cost =
+SUM ( FactLoanMonth[funding_cost] )
+
+Net Interest Income =
+[Interest Income] - [Funding Cost]
+
+NIM Annualized =
+DIVIDE ( [Net Interest Income] * 12, [Average Balance] * [Months In Context] )
+
+Risk-Adjusted Margin =
+DIVIDE ( ( [Net Interest Income] - [Net Charge-Offs] ) * 12, [Average Balance] * [Months In Context] )
+
+Risk-Adjusted Return T12M =
+CALCULATE (
+    [Risk-Adjusted Margin],
+    DATESINPERIOD ( 'Date'[MonthStart], MAX ( 'Date'[MonthStart] ), -12, MONTH )
+)
+
+// ---------- Forecasting (roll-rate runoff produced by the pipeline) ------------------
+Projected Gross Charge-Offs =
+SUM ( RunoffForecast[projected_gross_co] )
+
+Projected Ending Balance =
+CALCULATE (
+    SUM ( RunoffForecast[projected_balance] ),
+    LASTNONBLANK ( RunoffForecast[forecast_month], CALCULATE ( COUNTROWS ( RunoffForecast ) ) )
+)

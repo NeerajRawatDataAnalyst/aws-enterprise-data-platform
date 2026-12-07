@@ -1,0 +1,13 @@
+branch_id,branch_name,region_code,state_code,opened_date
+BR01,Harbor Point Branch,NE,NY,2008-01-01
+BR02,Mill Creek Branch,NE,MA,2009-02-01
+BR03,Stonebridge Branch,NE,PA,2010-03-01
+BR04,Palm Grove Branch,SE,FL,2011-04-01
+BR05,Magnolia Square Branch,SE,GA,2012-05-01
+BR06,Cedar Hills Branch,SE,NC,2013-06-01
+BR07,Lakeshore Branch,MW,IL,2014-07-01
+BR08,Prairie Gate Branch,MW,OH,2015-08-01
+BR09,Northfield Branch,MW,MI,2016-09-01
+BR10,Mesa Vista Branch,W,AZ,2017-10-01
+BR11,Bayview Branch,W,CA,2018-11-01
+BR12,Evergreen Branch,W,WA,2019-12-01

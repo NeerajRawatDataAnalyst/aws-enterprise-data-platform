@@ -1,0 +1,29 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Local pipeline outputs (regenerate with python/run_local_pipeline.py)
+output/
+
+# Terraform
+.terraform/
+.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
+tfplan
+infra/terraform/.build/
+infra/terraform/envs/*.tfvars
+infra/terraform/envs/*.backend.hcl
+!infra/terraform/envs/*.example
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Secrets (never commit)
+.env
+*.pem

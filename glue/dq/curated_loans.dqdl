@@ -1,0 +1,16 @@
+# Glue Data Quality ruleset - curated.loans
+Rules = [
+    RowCount > 0,
+    IsPrimaryKey "loan_id",
+    IsComplete "borrower_id",
+    ColumnValues "product_code" in ["PL", "AUTO", "SBL", "HEL"],
+    ColumnValues "risk_grade" in ["A", "B", "C", "D", "E"],
+    ColumnValues "credit_score" between 299 and 851,
+    ColumnValues "original_principal" > 0,
+    ColumnValues "apr" between 0 and 0.36,
+    ColumnValues "term_months" in [12, 24, 36, 48, 60, 72, 84, 120, 180, 240],
+    ColumnValues "payment_due_day" between 0 and 29,
+    ColumnValues "dti" between 0 and 1,
+    CustomSql "select count(*) from primary where first_payment_date <= origination_date" = 0,
+    CustomSql "select count(*) from primary where product_code in ('AUTO','HEL') and collateral_value is null" = 0
+]

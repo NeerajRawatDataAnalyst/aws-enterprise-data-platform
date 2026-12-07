@@ -1,0 +1,248 @@
+{
+  "Comment": "Lending lakehouse pipeline. Rendered by Terraform templatefile() (infra/terraform/orchestration.tf). Input from lambda/ingest_validator: {source, ingest_date, batch_id, raw_bucket, source_path, record_count, schema_version, run_mode}.",
+  "StartAt": "RouteRunMode",
+  "TimeoutSeconds": 14400,
+  "States": {
+    "RouteRunMode": {
+      "Type": "Choice",
+      "Choices": [
+        { "Variable": "$.run_mode", "StringEquals": "BACKFILL", "Next": "EmrServerlessBackfill" }
+      ],
+      "Default": "RawToCurated"
+    },
+
+    "RawToCurated": {
+      "Type": "Task",
+      "Comment": "Schema enforcement + quarantine, dedupe, PII tokenization, in-job DQDL, Iceberg MERGE.",
+      "Resource": "arn:aws:states:::glue:startJobRun.sync",
+      "Parameters": {
+        "JobName": "${raw_to_curated_job}",
+        "Arguments": {
+          "--entity.$": "$.source",
+          "--source_path.$": "$.source_path",
+          "--ingest_date.$": "$.ingest_date",
+          "--batch_id.$": "$.batch_id"
+        }
+      },
+      "ResultSelector": { "JobRunId.$": "$.Id", "JobRunState.$": "$.JobRunState", "ExecutionTime.$": "$.ExecutionTime" },
+      "ResultPath": "$.raw_to_curated",
+      "Retry": [
+        {
+          "ErrorEquals": ["Glue.ConcurrentRunsExceededException", "Glue.ThrottlingException", "Glue.InternalServiceException"],
+          "IntervalSeconds": 60, "MaxAttempts": 6, "BackoffRate": 2.0, "MaxDelaySeconds": 900, "JitterStrategy": "FULL"
+        },
+        {
+          "Comment": "One retry for transient Spark/executor loss; DQ failures fail again and are caught.",
+          "ErrorEquals": ["States.TaskFailed"],
+          "IntervalSeconds": 120, "MaxAttempts": 1, "BackoffRate": 1.0
+        }
+      ],
+      "Catch": [ { "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "NotifyFailure" } ],
+      "Next": "AffectsAnalytics"
+    },
+
+    "AffectsAnalytics": {
+      "Type": "Choice",
+      "Comment": "Borrower-only batches do not change the loan-month fact or marts.",
+      "Choices": [
+        { "Variable": "$.source", "StringEquals": "borrowers", "Next": "PublishSuccessEvent" }
+      ],
+      "Default": "CuratedToAnalytics"
+    },
+
+    "CuratedToAnalytics": {
+      "Type": "Task",
+      "Comment": "Incremental rebuild of the last N months (lending_core.spark_marts) into Iceberg.",
+      "Resource": "arn:aws:states:::glue:startJobRun.sync",
+      "Parameters": { "JobName": "${curated_to_analytics_job}" },
+      "ResultSelector": { "JobRunId.$": "$.Id", "JobRunState.$": "$.JobRunState", "ExecutionTime.$": "$.ExecutionTime" },
+      "ResultPath": "$.curated_to_analytics",
+      "Retry": [
+        {
+          "ErrorEquals": ["Glue.ConcurrentRunsExceededException"],
+          "IntervalSeconds": 120, "MaxAttempts": 10, "BackoffRate": 1.5, "MaxDelaySeconds": 900, "JitterStrategy": "FULL"
+        },
+        { "ErrorEquals": ["States.TaskFailed"], "IntervalSeconds": 120, "MaxAttempts": 1, "BackoffRate": 1.0 }
+      ],
+      "Catch": [ { "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "NotifyFailure" } ],
+      "Next": "StartAnalyticsDQ"
+    },
+
+    "EmrServerlessBackfill": {
+      "Type": "Task",
+      "Comment": "Full-history rebuild with the SAME shared module (rebuild_months = 0).",
+      "Resource": "arn:aws:states:::emr-serverless:startJobRun.sync",
+      "Parameters": {
+        "ApplicationId": "${emr_application_id}",
+        "ExecutionRoleArn": "${emr_execution_role_arn}",
+        "Name.$": "States.Format('backfill-{}', $$.Execution.Name)",
+        "JobDriver": {
+          "SparkSubmit": {
+            "EntryPoint": "s3://${artifacts_bucket}/emr/scripts/backfill_analytics.py",
+            "EntryPointArguments": ["${curated_db}", "${analytics_db}"],
+            "SparkSubmitParameters": "--py-files s3://${artifacts_bucket}/glue/lib/lending_core.zip --conf spark.jars=/usr/share/aws/iceberg/lib/iceberg-spark3-runtime.jar --conf spark.hadoop.hive.metastore.client.factory.class=com.amazonaws.glue.catalog.metastore.AWSGlueDataCatalogHiveClientFactory --conf spark.sql.catalog.glue_catalog.warehouse=s3://${analytics_bucket}/warehouse/ --conf spark.dynamicAllocation.maxExecutors=50"
+          }
+        }
+      },
+      "ResultSelector": { "JobRunId.$": "$.JobRunId", "State.$": "$.State" },
+      "ResultPath": "$.emr_backfill",
+      "Retry": [
+        { "ErrorEquals": ["EmrServerless.ThrottlingException", "EmrServerless.InternalServerException"], "IntervalSeconds": 30, "MaxAttempts": 5, "BackoffRate": 2.0 }
+      ],
+      "Catch": [ { "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "NotifyFailure" } ],
+      "Next": "StartAnalyticsDQ"
+    },
+
+    "StartAnalyticsDQ": {
+      "Type": "Task",
+      "Comment": "Glue Data Quality ruleset attached to analytics.fact_loan_month (glue/dq/analytics_fact_loan_month.dqdl).",
+      "Resource": "arn:aws:states:::aws-sdk:glue:startDataQualityRulesetEvaluationRun",
+      "Parameters": {
+        "DataSource": { "GlueTable": { "DatabaseName": "${analytics_db}", "TableName": "fact_loan_month" } },
+        "Role": "${glue_dq_role_arn}",
+        "RulesetNames": ["${dq_ruleset_name}"],
+        "NumberOfWorkers": 2,
+        "AdditionalRunOptions": { "CloudWatchMetricsEnabled": true }
+      },
+      "ResultSelector": { "RunId.$": "$.RunId" },
+      "ResultPath": "$.dq",
+      "Retry": [ { "ErrorEquals": ["Glue.ThrottlingException", "Glue.InternalServiceException"], "IntervalSeconds": 20, "MaxAttempts": 5, "BackoffRate": 2.0 } ],
+      "Catch": [ { "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "NotifyFailure" } ],
+      "Next": "WaitForDQ"
+    },
+
+    "WaitForDQ": { "Type": "Wait", "Seconds": 60, "Next": "GetDQRun" },
+
+    "GetDQRun": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::aws-sdk:glue:getDataQualityRulesetEvaluationRun",
+      "Parameters": { "RunId.$": "$.dq.RunId" },
+      "ResultSelector": { "Status.$": "$.Status", "ResultIds.$": "$.ResultIds" },
+      "ResultPath": "$.dq_status",
+      "Retry": [ { "ErrorEquals": ["States.ALL"], "IntervalSeconds": 10, "MaxAttempts": 3, "BackoffRate": 2.0 } ],
+      "Catch": [ { "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "NotifyFailure" } ],
+      "Next": "DQRunFinished"
+    },
+
+    "DQRunFinished": {
+      "Type": "Choice",
+      "Choices": [
+        { "Variable": "$.dq_status.Status", "StringEquals": "SUCCEEDED", "Next": "GetDQResult" },
+        {
+          "Or": [
+            { "Variable": "$.dq_status.Status", "StringEquals": "RUNNING" },
+            { "Variable": "$.dq_status.Status", "StringEquals": "STARTING" },
+            { "Variable": "$.dq_status.Status", "StringEquals": "WAITING" }
+          ],
+          "Next": "WaitForDQ"
+        }
+      ],
+      "Default": "NotifyFailure"
+    },
+
+    "GetDQResult": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::aws-sdk:glue:getDataQualityResult",
+      "Parameters": { "ResultId.$": "States.ArrayGetItem($.dq_status.ResultIds, 0)" },
+      "ResultSelector": { "Score.$": "$.Score" },
+      "ResultPath": "$.dq_result",
+      "Catch": [ { "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "NotifyFailure" } ],
+      "Next": "DQPassed"
+    },
+
+    "DQPassed": {
+      "Type": "Choice",
+      "Comment": "Every rule is CRITICAL for the published fact: any failed rule blocks the BI refresh.",
+      "Choices": [ { "Variable": "$.dq_result.Score", "NumericLessThan": 1, "Next": "NotifyFailure" } ],
+      "Default": "RefreshRedshiftMarts"
+    },
+
+    "RefreshRedshiftMarts": {
+      "Type": "Task",
+      "Comment": "Refresh materialized views that Power BI / Tableau read (redshift/04_refresh_procedure.sql).",
+      "Resource": "arn:aws:states:::aws-sdk:redshiftdata:executeStatement",
+      "Parameters": {
+        "WorkgroupName": "${redshift_workgroup}",
+        "Database": "${redshift_database}",
+        "Sql": "CALL analytics.sp_refresh_marts();",
+        "StatementName.$": "$$.Execution.Name"
+      },
+      "ResultSelector": { "Id.$": "$.Id" },
+      "ResultPath": "$.redshift",
+      "Retry": [
+        { "ErrorEquals": ["RedshiftData.ActiveStatementsExceededException", "RedshiftData.InternalServerException"], "IntervalSeconds": 30, "MaxAttempts": 5, "BackoffRate": 2.0 }
+      ],
+      "Catch": [ { "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "NotifyFailure" } ],
+      "Next": "WaitForRedshift"
+    },
+
+    "WaitForRedshift": { "Type": "Wait", "Seconds": 20, "Next": "DescribeRedshiftStatement" },
+
+    "DescribeRedshiftStatement": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::aws-sdk:redshiftdata:describeStatement",
+      "Parameters": { "Id.$": "$.redshift.Id" },
+      "ResultSelector": { "Status.$": "$.Status" },
+      "ResultPath": "$.redshift_status",
+      "Catch": [ { "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "NotifyFailure" } ],
+      "Next": "RedshiftFinished"
+    },
+
+    "RedshiftFinished": {
+      "Type": "Choice",
+      "Choices": [
+        { "Variable": "$.redshift_status.Status", "StringEquals": "FINISHED", "Next": "PublishSuccessEvent" },
+        {
+          "Or": [
+            { "Variable": "$.redshift_status.Status", "StringEquals": "FAILED" },
+            { "Variable": "$.redshift_status.Status", "StringEquals": "ABORTED" }
+          ],
+          "Next": "NotifyFailure"
+        }
+      ],
+      "Default": "WaitForRedshift"
+    },
+
+    "PublishSuccessEvent": {
+      "Type": "Task",
+      "Comment": "Downstream consumers (Power BI dataset refresh trigger, lineage collector) subscribe on EventBridge.",
+      "Resource": "arn:aws:states:::events:putEvents",
+      "Parameters": {
+        "Entries": [
+          {
+            "EventBusName": "${event_bus_name}",
+            "Source": "lendlake.pipeline",
+            "DetailType": "LakehouseRefreshCompleted",
+            "Detail": {
+              "source.$": "$.source",
+              "batch_id.$": "$.batch_id",
+              "ingest_date.$": "$.ingest_date",
+              "run_mode.$": "$.run_mode",
+              "execution.$": "$$.Execution.Id"
+            }
+          }
+        ]
+      },
+      "ResultPath": null,
+      "Retry": [ { "ErrorEquals": ["States.ALL"], "IntervalSeconds": 5, "MaxAttempts": 3, "BackoffRate": 2.0 } ],
+      "Next": "Succeeded"
+    },
+
+    "Succeeded": { "Type": "Succeed" },
+
+    "NotifyFailure": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::sns:publish",
+      "Parameters": {
+        "TopicArn": "${alert_topic_arn}",
+        "Subject": "Lakehouse pipeline failed",
+        "Message.$": "$"
+      },
+      "ResultPath": null,
+      "Retry": [ { "ErrorEquals": ["States.ALL"], "IntervalSeconds": 5, "MaxAttempts": 3, "BackoffRate": 2.0 } ],
+      "Next": "Failed"
+    },
+
+    "Failed": { "Type": "Fail", "Error": "LakehousePipelineFailed", "Cause": "See SNS alert and execution history." }
+  }
+}

@@ -1,0 +1,19 @@
+# Glue Data Quality ruleset - curated.loan_payments (evaluated in raw_to_curated.py before MERGE)
+# Mirrors sql/dq/dq_checks.sql so CI (DuckDB) and AWS (Glue DQ) enforce the same contract.
+Rules = [
+    RowCount > 0,
+    IsComplete "loan_id",
+    IsComplete "as_of_date",
+    IsComplete "account_status",
+    CustomSql "select count(*) from (select loan_id, as_of_date from primary group by loan_id, as_of_date having count(*) > 1) d" = 0,
+    ColumnValues "days_past_due" >= 0,
+    ColumnValues "ending_balance" >= 0,
+    ColumnValues "amount_paid" >= 0,
+    ColumnValues "charge_off_amount" >= 0,
+    ColumnValues "status_code" in ["C", "D", "CO", "PO", "PP"],
+    ColumnValues "account_status" in ["CURRENT", "DELINQUENT", "CHARGED_OFF", "PAID_OFF"],
+    CustomSql "select count(*) from primary where abs(amount_paid - principal_paid - interest_paid) > 0.05" = 0,
+    CustomSql "select count(*) from primary where (account_status = 'CURRENT' and days_past_due > 0) or (account_status = 'DELINQUENT' and days_past_due = 0)" = 0,
+    CustomSql "select count(*) from primary where account_status = 'CHARGED_OFF' and (ending_balance <> 0 or charge_off_amount <= 0)" = 0,
+    DataFreshness "ingest_ts" <= 72 hours
+]

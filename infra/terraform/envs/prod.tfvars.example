@@ -1,0 +1,22 @@
+# Copy to prod.tfvars (git-ignored) and replace the <PLACEHOLDERS>. No real IDs are committed.
+environment = "prod"
+region      = "us-east-1"
+owner_tag   = "data-platform"
+alert_email = "<data-platform-oncall-distribution-list>"
+
+lake_admin_arns        = ["arn:aws:iam::<ACCOUNT_ID>:role/<github-oidc-deploy-role>"]
+analyst_role_arns      = ["arn:aws:iam::<ACCOUNT_ID>:role/<bi-analyst-role>"]
+risk_analyst_role_arns = ["arn:aws:iam::<ACCOUNT_ID>:role/<risk-analyst-role>"]
+
+vpc_id             = "vpc-<id>"
+private_subnet_ids = ["subnet-<az-a>", "subnet-<az-b>", "subnet-<az-c>"]
+
+glue_max_workers               = 20
+analytics_rebuild_months       = 3
+redshift_base_rpu              = 32
+redshift_max_rpu               = 128
+redshift_usage_limit_rpu_hours = 2000
+raw_noncurrent_days            = 365
+raw_glacier_days               = 90
+log_retention_days             = 400
+tag_pii_columns                = true

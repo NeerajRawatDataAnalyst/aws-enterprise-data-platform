@@ -1,0 +1,87 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r python/requirements.txt
+      - run: python python/generate_synthetic_data.py
+      - run: python python/run_local_pipeline.py --metrics output/metrics.json
+      - run: python -m pytest
+
+  terraform-check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra/terraform
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false
+      - run: terraform validate
+
+  plan-dev:
+    if: github.event_name == 'pull_request'
+    needs: [test, terraform-check]
+    runs-on: ubuntu-latest
+    environment: dev
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    defaults:
+      run:
+        working-directory: infra/terraform
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}   # arn:aws:iam::<ACCOUNT_ID>:role/<dev-plan-role>
+          aws-region: us-east-1
+      - run: terraform init -backend-config=envs/dev.backend.hcl
+      - run: terraform plan -input=false -var-file=envs/dev.tfvars -out=tfplan
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tfplan-dev
+          path: infra/terraform/tfplan
+
+  deploy:
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    needs: [test, terraform-check]
+    runs-on: ubuntu-latest
+    environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'prod' || 'dev' }}   # prod requires reviewers
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: infra/terraform
+    env:
+      ENV_NAME: ${{ startsWith(github.ref, 'refs/tags/v') && 'prod' || 'dev' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}  # arn:aws:iam::<ACCOUNT_ID>:role/<env-deploy-role>
+          aws-region: us-east-1
+      - run: terraform init -backend-config=envs/${ENV_NAME}.backend.hcl
+      # Uploads glue/jobs, emr/jobs, glue/dq and lending_core.zip (aws_s3_object) with the infra
+      - run: terraform apply -input=false -auto-approve -var-file=envs/${ENV_NAME}.tfvars

@@ -1,0 +1,220 @@
+{
+  "measured": true,
+  "generated_at_utc": "2026-12-07T15:33:38Z",
+  "source": "python/run_local_pipeline.py on sample-data/ (synthetic, seed 42)",
+  "as_of_month": "2026-09-01",
+  "row_counts": {
+    "raw_payment_rows": 140436,
+    "rejected_rows_quarantined": 12,
+    "duplicate_rows_removed": 698,
+    "curated_payment_rows": 139726,
+    "loans": 6000,
+    "borrowers": 5400,
+    "fact_loan_month_rows": 139726,
+    "recoveries": 247
+  },
+  "data_quality": {
+    "checks_run": 12,
+    "checks_passed": 12,
+    "failed": []
+  },
+  "executive_overview": {
+    "outstanding_balance": 94913629.5,
+    "active_accounts": 3403,
+    "dq30_rate": 0.0137,
+    "dq90_rate": 0.0043,
+    "nco_rate_annualized_trailing12m": 0.0222,
+    "nim_annualized_trailing12m": 0.0843,
+    "risk_adjusted_margin_trailing12m": 0.0621,
+    "recovery_rate_trailing12m": 0.3081,
+    "peak_outstanding_balance": 123368928.63,
+    "peak_month": "2026-01-01"
+  },
+  "by_product_as_of": {
+    "AUTO": {
+      "outstanding_balance": 17730191.91,
+      "dq30_rate": 0.0187,
+      "nim_annualized_trailing12m": 0.064,
+      "nco_rate_annualized_trailing12m": 0.034
+    },
+    "HEL": {
+      "outstanding_balance": 48028936.53,
+      "dq30_rate": 0.0134,
+      "nim_annualized_trailing12m": 0.0727,
+      "nco_rate_annualized_trailing12m": 0.0083
+    },
+    "PL": {
+      "outstanding_balance": 9098112.83,
+      "dq30_rate": 0.0261,
+      "nim_annualized_trailing12m": 0.1224,
+      "nco_rate_annualized_trailing12m": 0.0547
+    },
+    "SBL": {
+      "outstanding_balance": 20056388.23,
+      "dq30_rate": 0.0046,
+      "nim_annualized_trailing12m": 0.1067,
+      "nco_rate_annualized_trailing12m": 0.0238
+    }
+  },
+  "roll_rates_trailing6m_balance_weighted": {
+    "CURRENT->DPD_1_29": 0.0139,
+    "DPD_1_29->DPD_30_59": 0.2905,
+    "DPD_30_59->DPD_60_89": 0.4835,
+    "DPD_60_89->DPD_90_PLUS": 0.7129,
+    "DPD_90_PLUS->CHARGED_OFF": 0.4981
+  },
+  "roll_rates_trailing6m_count_weighted": {
+    "CURRENT->DPD_1_29": 0.0176,
+    "DPD_1_29->DPD_30_59": 0.327,
+    "DPD_30_59->DPD_60_89": 0.4976,
+    "DPD_60_89->DPD_90_PLUS": 0.6418,
+    "DPD_90_PLUS->CHARGED_OFF": 0.6316
+  },
+  "vintage_cum_net_loss_rate": {
+    "2022Q1": {
+      "mob12": 0.006,
+      "mob24": 0.0379
+    },
+    "2022Q2": {
+      "mob12": 0.0181,
+      "mob24": 0.0306
+    },
+    "2022Q3": {
+      "mob12": 0.0303,
+      "mob24": 0.0481
+    },
+    "2022Q4": {
+      "mob12": 0.0101,
+      "mob24": 0.0468
+    },
+    "2023Q1": {
+      "mob12": 0.0234,
+      "mob24": 0.0521
+    },
+    "2023Q2": {
+      "mob12": 0.008,
+      "mob24": 0.0232
+    },
+    "2023Q3": {
+      "mob12": 0.025,
+      "mob24": 0.0335
+    },
+    "2023Q4": {
+      "mob12": 0.0081,
+      "mob24": 0.0226
+    },
+    "2024Q1": {
+      "mob12": 0.0139,
+      "mob24": 0.0354
+    },
+    "2024Q2": {
+      "mob12": 0.0109,
+      "mob24": 0.0156
+    },
+    "2024Q3": {
+      "mob12": 0.0112,
+      "mob24": 0.0315
+    },
+    "2024Q4": {
+      "mob12": 0.0169,
+      "mob24": null
+    },
+    "2025Q1": {
+      "mob12": 0.0026,
+      "mob24": null
+    },
+    "2025Q2": {
+      "mob12": 0.0173,
+      "mob24": null
+    },
+    "2025Q3": {
+      "mob12": 0.0296,
+      "mob24": null
+    }
+  },
+  "forecast": {
+    "method": "balance-weighted roll-rate (Markov) runoff, trailing 6-month matrix, existing book only",
+    "backtest": {
+      "t0": "2026-03-01",
+      "horizon_months": 6,
+      "fit_months": 6,
+      "start_balance": 115403153.36,
+      "forecast_gross_co": 2002665.2385,
+      "actual_gross_co": 1859998.94,
+      "gross_co_error_pct": 0.0767,
+      "forecast_end_balance": 95869922.175,
+      "actual_end_balance": 94913629.5,
+      "end_balance_error_pct": 0.0101
+    },
+    "next12m_projected_gross_co": 2038158.13,
+    "next12m_projected_end_balance": 64824637.14
+  },
+  "ai_insights": {
+    "top_driver_lifts": [
+      {
+        "driver": "risk_grade",
+        "value": "E",
+        "loans": 475,
+        "ever60_rate": 0.1368,
+        "lift_vs_portfolio": 2.9132
+      },
+      {
+        "driver": "score_band",
+        "value": "<620",
+        "loans": 475,
+        "ever60_rate": 0.1368,
+        "lift_vs_portfolio": 2.9132
+      },
+      {
+        "driver": "dti_band",
+        "value": "45%+",
+        "loans": 353,
+        "ever60_rate": 0.0907,
+        "lift_vs_portfolio": 1.9299
+      },
+      {
+        "driver": "risk_grade",
+        "value": "D",
+        "loans": 940,
+        "ever60_rate": 0.0755,
+        "lift_vs_portfolio": 1.608
+      },
+      {
+        "driver": "score_band",
+        "value": "620-659",
+        "loans": 940,
+        "ever60_rate": 0.0755,
+        "lift_vs_portfolio": 1.608
+      }
+    ],
+    "anomaly_rule": "branch 30+ DQ excess over portfolio, z >= 3 vs own trailing 12m, >= 150 accounts",
+    "branch_months_evaluated": 528,
+    "branch_months_flagged": 11,
+    "planted_event_BR07_2026_03_to_05_detected_in": [
+      "2026-06-01"
+    ]
+  },
+  "parity_pandas_vs_duckdb_sql": {
+    "outstanding_balance": 3.129243850708008e-07,
+    "dq30_rate": 5.204170427930421e-17,
+    "nco_rate_annualized": 6.938893903907228e-17,
+    "nim_annualized": 7.216449660063518e-16,
+    "roll_matrix_max_abs_diff": 1.6653345369377348e-16,
+    "vintage_cum_net_loss_max_abs_diff": 1.3877787807814457e-17,
+    "vintage_rows_sql_vs_py": [
+      504,
+      504
+    ]
+  },
+  "timings_seconds": {
+    "raw_to_curated_s": 0.905,
+    "curated_to_analytics_s": 0.131,
+    "mart_portfolio_monthly_s": 0.014,
+    "mart_roll_rate_flows_s": 0.027,
+    "mart_vintage_curves_s": 0.022,
+    "mart_profitability_by_product_s": 0.011,
+    "duckdb_total_s": 0.634,
+    "analytics_s": 0.663,
+    "total_s": 2.695
+  }
+}

@@ -1,0 +1,21 @@
+# Copy to dev.tfvars (git-ignored) and replace the <PLACEHOLDERS>. No real IDs are committed.
+environment = "dev"
+region      = "us-east-1"
+owner_tag   = "data-platform"
+alert_email = ""
+
+lake_admin_arns        = ["arn:aws:iam::<ACCOUNT_ID>:role/<github-oidc-deploy-role>"]
+analyst_role_arns      = ["arn:aws:iam::<ACCOUNT_ID>:role/<bi-analyst-role>"]
+risk_analyst_role_arns = ["arn:aws:iam::<ACCOUNT_ID>:role/<risk-analyst-role>"]
+
+vpc_id             = "vpc-<id>"
+private_subnet_ids = ["subnet-<az-a>", "subnet-<az-b>", "subnet-<az-c>"]
+
+# Small + cheap: scale-to-zero compute, tight guardrails
+glue_max_workers               = 4
+redshift_base_rpu              = 8
+redshift_max_rpu               = 16
+redshift_usage_limit_rpu_hours = 100
+raw_noncurrent_days            = 30
+log_retention_days             = 30
+tag_pii_columns                = false

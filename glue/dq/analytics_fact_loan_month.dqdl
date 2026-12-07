@@ -1,0 +1,14 @@
+# Glue Data Quality ruleset - analytics.fact_loan_month
+# Attached to the Data Catalog table (aws_glue_data_quality_ruleset in infra/terraform/glue.tf)
+# and evaluated by Step Functions after curated_to_analytics completes.
+Rules = [
+    RowCount > 0,
+    CustomSql "select count(*) from (select loan_id, snapshot_month from primary group by loan_id, snapshot_month having count(*) > 1) d" = 0,
+    ColumnValues "dpd_bucket" in ["CURRENT", "DPD_1_29", "DPD_30_59", "DPD_60_89", "DPD_90_PLUS", "CHARGED_OFF", "PAID_OFF"],
+    ColumnValues "mob" >= 1,
+    IsComplete "cost_of_funds_rate",
+    CustomSql "select count(*) from primary where abs(beginning_balance - principal_paid - gross_charge_off - ending_balance) > 0.05" = 0,
+    CustomSql "select count(*) from primary where dpd_bucket in ('CHARGED_OFF','PAID_OFF') and ending_balance <> 0" = 0,
+    CustomSql "select count(*) from primary where product_code = 'HEL' and dpd_bucket not in ('CHARGED_OFF','PAID_OFF') and days_past_due >= 180" = 0,
+    CustomSql "select count(*) from primary where product_code <> 'HEL' and dpd_bucket not in ('CHARGED_OFF','PAID_OFF') and days_past_due >= 120" = 0
+]

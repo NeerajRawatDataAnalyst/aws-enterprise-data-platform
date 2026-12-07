@@ -1,0 +1,5 @@
+product_code,product_name,secured_flag,charge_off_dpd,min_term_months,max_term_months
+PL,Unsecured Personal Loan,N,120,36,60
+AUTO,Auto Loan,Y,120,48,72
+SBL,Small Business Term Loan,N,120,36,60
+HEL,Home Equity Loan,Y,180,120,180

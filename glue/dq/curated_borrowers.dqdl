@@ -1,0 +1,16 @@
+# Glue Data Quality ruleset - curated.borrowers (post-tokenization)
+# Asserts that raw PII never reaches the curated zone and tokens are well-formed.
+Rules = [
+    RowCount > 0,
+    IsPrimaryKey "borrower_id",
+    ColumnLength "national_id_token" = 64,
+    IsComplete "national_id_token",
+    Completeness "email_token" >= 0.95,
+    ColumnValues "national_id_token" matches "[0-9a-f]{64}",
+    ColumnValues "postal_zip3" matches "[0-9]{3}",
+    ColumnValues "birth_year" between 1900 and 2015,
+    ColumnValues "annual_income" > 0,
+    ColumnValues "employment_status" in ["EMPLOYED", "SELF_EMPLOYED", "RETIRED", "UNEMPLOYED", "OTHER"],
+    ColumnExists "national_id_token",
+    CustomSql "select count(*) from primary where email_domain is not null and email_domain like '%@%'" = 0
+]
