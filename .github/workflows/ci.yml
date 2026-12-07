@@ -32,12 +32,13 @@ jobs:
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: "1.9.8"
-      - run: terraform fmt -check -recursive
+      - run: terraform fmt -check -recursive -diff
       - run: terraform init -backend=false
       - run: terraform validate
 
   plan-dev:
-    if: github.event_name == 'pull_request'
+    # Runs only once an AWS account is wired up (repo variable set); skipped in the public reference repo.
+    if: github.event_name == 'pull_request' && vars.AWS_PLAN_ROLE_ARN != ''
     needs: [test, terraform-check]
     runs-on: ubuntu-latest
     environment: dev
@@ -63,7 +64,8 @@ jobs:
           path: infra/terraform/tfplan
 
   deploy:
-    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    # Runs only once an AWS account is wired up (repo variable set); skipped in the public reference repo.
+    if: vars.AWS_DEPLOY_ROLE_ARN != '' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     needs: [test, terraform-check]
     runs-on: ubuntu-latest
     environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'prod' || 'dev' }}   # prod requires reviewers
