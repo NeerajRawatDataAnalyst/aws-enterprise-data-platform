@@ -198,7 +198,7 @@ resource "aws_scheduler_schedule" "monthly_backfill" {
     arn      = aws_sfn_state_machine.pipeline.arn
     role_arn = aws_iam_role.scheduler.arn
     input = jsonencode({
-      source = "loan_payments", ingest_date = "scheduled", batch_id = "monthly-backfill",
+      source   = "loan_payments", ingest_date = "scheduled", batch_id = "monthly-backfill",
       run_mode = "BACKFILL", source_path = "", raw_bucket = local.buckets.raw
     })
   }

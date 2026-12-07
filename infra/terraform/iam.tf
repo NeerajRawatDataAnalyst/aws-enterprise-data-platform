@@ -4,8 +4,8 @@
 # ---------------------------------------------------------------------------------------
 
 locals {
-  db_arns = [for db in aws_glue_catalog_database.zone : "arn:${local.partition}:glue:${local.region}:${local.account_id}:database/${db.name}"]
-  table_arns = [for db in aws_glue_catalog_database.zone : "arn:${local.partition}:glue:${local.region}:${local.account_id}:table/${db.name}/*"]
+  db_arns     = [for db in aws_glue_catalog_database.zone : "arn:${local.partition}:glue:${local.region}:${local.account_id}:database/${db.name}"]
+  table_arns  = [for db in aws_glue_catalog_database.zone : "arn:${local.partition}:glue:${local.region}:${local.account_id}:table/${db.name}/*"]
   catalog_arn = "arn:${local.partition}:glue:${local.region}:${local.account_id}:catalog"
 }
 
@@ -76,7 +76,7 @@ data "aws_iam_policy_document" "glue" {
     resources = ["${aws_s3_bucket.this["artifacts"].arn}/glue/temp/*"]
   }
   statement {
-    sid     = "Catalog"
+    sid = "Catalog"
     actions = [
       "glue:GetDatabase", "glue:GetDatabases", "glue:GetTable", "glue:GetTables", "glue:CreateTable",
       "glue:UpdateTable", "glue:GetPartition", "glue:GetPartitions", "glue:BatchCreatePartition",

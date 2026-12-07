@@ -185,10 +185,10 @@ resource "aws_cloudwatch_dashboard" "pipeline" {
       {
         type = "metric", x = 12, y = 0, width = 12, height = 6
         properties = {
-          title  = "Redshift Serverless RPU"
-          region = local.region
-          stat   = "Average"
-          period = 300
+          title   = "Redshift Serverless RPU"
+          region  = local.region
+          stat    = "Average"
+          period  = 300
           metrics = [["AWS/Redshift-Serverless", "ComputeCapacity", "Workgroup", aws_redshiftserverless_workgroup.this.workgroup_name]]
         }
       },
